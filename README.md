@@ -109,4 +109,4 @@ Design notes (in Russian): [DESIGN.md](DESIGN.md).
 
 ## License
 
-Not chosen yet.
+[MIT](LICENSE)
