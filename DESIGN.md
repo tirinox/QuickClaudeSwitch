@@ -134,12 +134,39 @@ SwiftUI `Settings` с вкладками. Открывается ⌘, из ла�
 
 Хранение: проекты — `projects.json`, остальное — `UserDefaults`.
 
-## 9. Риски
+## 9. Технологии
+
+Нативное приложение, одна внешняя зависимость.
+
+| Задача | Чем |
+|---|---|
+| Язык, UI | Swift 6 + SwiftUI, macOS 14+ |
+| Окно лаунчера | AppKit `NSPanel` + SwiftUI внутри (`NSHostingView`) |
+| Строка меню | `MenuBarExtra`, `LSUIElement = YES` (без значка в Dock) |
+| Настройки | SwiftUI `Settings` + `TabView` |
+| Глобальные хоткеи | [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts) — единственная зависимость |
+| Автозапуск | `SMAppService.mainApp` |
+| Чтение сессий | `Codable`, только нужные поля, неизвестные игнорируются |
+| Слежение за файлами | `FSEventStream` (CoreServices), рекурсивно, с путями изменённых файлов |
+| Нечёткий поиск | своя функция (~30 строк), ~1000 записей |
+| Открыть сессию | `NSWorkspace.shared.open(URL("claude://claude.ai/epitaxy/<id>"))` |
+| Хуки | строка shell в `~/.claude/settings.json`: событие из stdin → `events.jsonl`; `session_id` события = `cliSessionId` файла сессии |
+| Тесты | Swift Testing на обезличенных копиях JSON сессий: статусы и привязка к проекту |
+| Сборка | Xcode-проект (нужен `.app`-бандл) |
+
+- **App Sandbox выключен**: чтение `~/Library/Application Support/Claude` и `~/.claude`, запись `~/.claude/settings.json`. App Store — нет; для себя или подписанный `.app` — да.
+- Подпись: для себя — локальная сборка; раздавать — Developer ID + нотаризация.
+
+Модули (по файлу): `SessionStore` (чтение, кэш, слежение), `StatusResolver`, `ProjectMatcher`, `LauncherPanel` / `LauncherView`, `SettingsView`, `Hotkeys`, `HooksInstaller`.
+
+Отброшено: Electron / Tauri (тяжело, плавающая панель и строка меню всё равно нативные), Raycast-расширение (привязка к Raycast, нет своего окна и настроек).
+
+## 10. Риски
 
 - Формат файлов приложения не задокументирован → чтение в одном модуле.
 - Статус «ждёт разрешения» без хуков не виден.
 - Открыть сессию в конкретном окне/сплите нельзя — только ссылкой.
 
-## 10. Позже
+## 11. Позже
 
 Поиск по тексту переписки (ripgrep по логам + индекс), точное число сообщений, ответ ждущей сессии прямо из окна.
