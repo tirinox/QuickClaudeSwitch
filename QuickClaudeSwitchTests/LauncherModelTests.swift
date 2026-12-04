@@ -134,3 +134,18 @@ struct LauncherModelTests {
         #expect(beta.waiting == 1)
     }
 }
+
+@MainActor
+struct WaitingCountTests {
+    @Test func countsLiveSessionsThatNeedYou() throws {
+        let ms = Int(Date.now.timeIntervalSince1970 * 1000)
+        func decode(_ json: String) throws -> Session { try JSONDecoder().decode(Session.self, from: Data(json.utf8)) }
+        let store = SessionStore(sessions: [
+            try make("w", "Waiting", in: "p", minutesAgo: 1, waiting: true),
+            try make("s", "Sleeping", in: "p", minutesAgo: 2),
+            try decode(#"{"sessionId":"f","error":"limit","lastActivityAt":\#(ms)}"#),
+            try decode(#"{"sessionId":"a","isArchived":true,"lastActivityAt":\#(ms),"postTurnSummary":{"status_category":"blocked"}}"#),
+        ])
+        #expect(store.waiting.map(\.id) == ["w", "f"])
+    }
+}

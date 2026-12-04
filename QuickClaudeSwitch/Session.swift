@@ -54,6 +54,12 @@ struct Session: Identifiable, Hashable, Sendable {
         return .sleeping
     }
 
+    /// Belongs in "Ждут тебя": a question, a permission prompt or a failure.
+    var needsYou: Bool {
+        let status = status
+        return status == .waiting || status == .failed
+    }
+
     private func isWorkingByHook(now: Date) -> Bool {
         guard let hook, hook.kind == .working else { return false }
         return now.timeIntervalSince(hook.time) < HookState.workingExpiresAfter

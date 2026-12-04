@@ -5,14 +5,50 @@ struct QuickClaudeSwitchApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
 
     var body: some Scene {
-        MenuBarExtra("QuickClaudeSwitch", systemImage: "rectangle.stack") {
+        MenuBarExtra {
+            WaitingMenuItems(store: .shared)
             Button("Открыть лаунчер") { LauncherPanel.shared.toggle() }
             SettingsButton()
             Divider()
             Button("Выход") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
+        } label: {
+            MenuBarLabel(store: .shared)
         }
         Settings { SettingsView() }
+    }
+}
+
+/// The menu bar icon, with the number of sessions waiting for you next to it.
+private struct MenuBarLabel: View {
+    let store: SessionStore
+
+    var body: some View {
+        let count = store.waiting.count
+        HStack(spacing: 3) {
+            Image(systemName: count > 0 ? "rectangle.stack.fill" : "rectangle.stack")
+            if count > 0 { Text("\(count)") }
+        }
+        .accessibilityLabel(count > 0 ? "QuickClaudeSwitch: ждут тебя \(count)" : "QuickClaudeSwitch")
+    }
+}
+
+/// Sessions waiting for you, at the top of the icon's menu: one click opens one.
+private struct WaitingMenuItems: View {
+    let store: SessionStore
+
+    var body: some View {
+        let waiting = store.waiting
+        if !waiting.isEmpty {
+            Section("Ждут тебя") {
+                ForEach(waiting.prefix(9)) { session in
+                    Button("\(session.title) — \(session.subtitle ?? "ждёт")") {
+                        NSWorkspace.shared.open(session.url)
+                    }
+                }
+            }
+            Divider()
+        }
     }
 }
 

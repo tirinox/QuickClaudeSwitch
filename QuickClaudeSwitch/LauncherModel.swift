@@ -88,16 +88,12 @@ final class LauncherModel {
         return GroupInfo(
             name: groupName(group),
             total: mine.count,
-            waiting: mine.filter { Self.needsYou($0) }.count,
+            waiting: mine.filter(\.needsYou).count,
             working: mine.filter { $0.status == .working }.count
         )
     }
 
     private var live: [Session] { store.sessions.filter { !$0.isArchived } }
-
-    private static func needsYou(_ session: Session) -> Bool {
-        session.status == .waiting || session.status == .failed
-    }
 
     var rows: [Row] {
         let live = self.live
@@ -115,13 +111,13 @@ final class LauncherModel {
         }
 
         var rows: [Row] = []
-        let waiting = live.filter(Self.needsYou)
+        let waiting = live.filter(\.needsYou)
         if !waiting.isEmpty {
             rows.append(.section("Ждут тебя", count: waiting.count))
             rows += waiting.map(Row.session)
         }
         var byGroup: [Int: [Session]] = [:]
-        for session in live where !Self.needsYou(session) {
+        for session in live where !session.needsYou {
             byGroup[group(of: session), default: []].append(session)
         }
         for group in 0...noProjectGroup {
@@ -152,7 +148,7 @@ final class LauncherModel {
         matcher = ProjectMatcher(projects: projects, environments: environments)
         currentGroup = nil
         query = ""
-        let firstWaiting = live.first(where: Self.needsYou).map { Row.session($0).id }
+        let firstWaiting = live.first(where: \.needsYou).map { Row.session($0).id }
         selectedID = firstWaiting ?? rows.first(where: \.isSelectable)?.id
         showCount += 1
     }

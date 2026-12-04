@@ -14,6 +14,11 @@ final class SessionStore {
     /// With hook states applied.
     private(set) var sessions: [Session]
 
+    /// "Ждут тебя": live sessions that need you, newest first.
+    var waiting: [Session] {
+        sessions.filter { !$0.isArchived && $0.needsYou }
+    }
+
     @ObservationIgnored private var loaded: [Session]
     @ObservationIgnored private var hookStates: [String: HookState] = [:]
     @ObservationIgnored private var cache: [URL: SessionLoader.Entry] = [:]
