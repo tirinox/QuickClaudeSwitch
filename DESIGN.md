@@ -110,7 +110,7 @@
 
 - Два глобальных хоткея, оба показывают/скрывают окно: **хоткей 1 = F18** (по умолчанию), **хоткей 2** — пусто, задаётся в настройках.
 - Реализация: библиотека [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts) (Carbon `RegisterEventHotKey`), два имени: `.showLauncher`, `.showLauncherAlt`. Разрешения «Универсальный доступ» не нужны.
-- F18 без модификаторов: проверить, что поле записи KeyboardShortcuts его принимает; если нет — регистрировать F18 напрямую через Carbon.
+- F18 без модификаторов работает через KeyboardShortcuts 3.1.0 (проверено 2026-12-04).
 - Повторное нажатие хоткея при открытом окне — скрыть.
 - Окно — `NSPanel`: `.nonactivatingPanel`, уровень `.floating`, `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]`; скрывается при потере фокуса. Создаётся один раз, дальше только показ/скрытие.
 - Приложение живёт в строке меню (`MenuBarExtra`, без значка в Dock).
