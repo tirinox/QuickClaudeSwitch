@@ -8,6 +8,8 @@ final class LauncherModel {
     enum Key: Equatable {
         case up, down, left, right, tab, enter, escape
         case commandDigit(Int)
+        /// ⌘,
+        case settings
         case optionDigit(Int)
     }
 
@@ -57,10 +59,11 @@ final class LauncherModel {
     private(set) var showCount = 0
 
     @ObservationIgnored var onOpen: (Session) -> Void = { _ in }
+    @ObservationIgnored var onOpenSettings: () -> Void = {}
 
     /// Read on every show, so edits to projects.json apply without a restart.
-    @ObservationIgnored var loadProjects: () -> ([Project], [Environment]) = {
-        let environments = Environment.load()
+    @ObservationIgnored var loadProjects: () -> ([Project], [ClaudeEnvironment]) = {
+        let environments = ClaudeEnvironment.load()
         return (ProjectConfig.load(environments: environments), environments)
     }
 
@@ -217,6 +220,9 @@ final class LauncherModel {
 
         case .commandDigit(let n):
             if let row = numberedRows.first(where: { $0.number == n })?.row { activate(row) }
+
+        case .settings:
+            onOpenSettings()
 
         case .optionDigit(let n):
             if projects.indices.contains(n - 1) { enter(n - 1) }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// An environment (preset) of the Claude desktop app: a named folder sessions are started in.
-struct Environment: Hashable, Sendable {
+struct ClaudeEnvironment: Hashable, Sendable {
     let id: String
     let name: String
     let cwd: String
@@ -10,17 +10,17 @@ struct Environment: Hashable, Sendable {
         .appending(path: "Library/Application Support/Claude/ccd-session-presets.json")
 
     /// `byAccount.<account>.presets[]` of the app's presets file; anything unreadable is skipped.
-    static func load(from url: URL = presetsURL) -> [Environment] {
+    static func load(from url: URL = presetsURL) -> [ClaudeEnvironment] {
         guard let data = try? Data(contentsOf: url),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let accounts = root["byAccount"] as? [String: Any]
         else { return [] }
-        return accounts.values.flatMap { account -> [Environment] in
+        return accounts.values.flatMap { account -> [ClaudeEnvironment] in
             let presets = (account as? [String: Any])?["presets"] as? [[String: Any]] ?? []
             return presets.compactMap { preset in
                 guard let id = preset["id"] as? String, let name = preset["name"] as? String else { return nil }
                 let cwd = (preset["target"] as? [String: Any])?["cwd"] as? String ?? ""
-                return Environment(id: id, name: name, cwd: cwd)
+                return ClaudeEnvironment(id: id, name: name, cwd: cwd)
             }
         }
     }
@@ -29,7 +29,7 @@ struct Environment: Hashable, Sendable {
 /// A user-defined group of environments and folders. Its place in the list is its ⌥ number.
 struct Project: Codable, Hashable, Sendable {
     var name: String
-    /// Environment names or ids.
+    /// ClaudeEnvironment names or ids.
     var environments: [String] = []
     /// Extra folders, for sessions started outside any environment. `~` is allowed.
     var folders: [String] = []
@@ -48,25 +48,55 @@ struct Project: Codable, Hashable, Sendable {
     }
 }
 
-/// `~/.config/QuickClaudeSwitch/projects.json`, edited by hand until the settings window has a Projects tab.
+/// `~/.config/QuickClaudeSwitch/projects.json`: edited in Settings › Projects or by hand.
 enum ProjectConfig {
     static let url = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: ".config/QuickClaudeSwitch/projects.json")
 
-    /// Missing file: write one project per environment, for the user to merge. Unreadable file: no projects,
-    /// and the file is left alone so a typo never costs the user their config.
-    static func load(from url: URL = url, environments: [Environment]) -> [Project] {
+    /// For the launcher: a broken file means no projects, never a crash.
+    static func load(from url: URL = url, environments: [ClaudeEnvironment]) -> [Project] {
+        (try? loadForEditing(from: url, environments: environments)) ?? []
+    }
+
+    /// Missing file: written with one project per environment, for the user to merge.
+    /// Unreadable file: throws and leaves it alone, so a typo never costs the user their config.
+    static func loadForEditing(from url: URL = url, environments: [ClaudeEnvironment]) throws -> [Project] {
         if let data = try? Data(contentsOf: url) {
-            return (try? JSONDecoder().decode([Project].self, from: data)) ?? []
+            return try JSONDecoder().decode([Project].self, from: data)
         }
         let seed = environments.map { Project(name: $0.name, environments: [$0.name]) }
+        try? save(seed, to: url)
+        return seed
+    }
+
+    static func save(_ projects: [Project], to url: URL = url) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
-        if let data = try? encoder.encode(seed) {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try encoder.encode(projects).write(to: url, options: .atomic)
+    }
+}
+
+/// Editing a project list: an environment belongs to at most one project.
+extension [Project] {
+    /// The project that lists `env`, by name or id.
+    func owner(of env: ClaudeEnvironment) -> Int? {
+        firstIndex { $0.environments.contains(env.name) || $0.environments.contains(env.id) }
+    }
+
+    mutating func assign(_ env: ClaudeEnvironment, to project: Int) {
+        unassign(env)
+        self[project].environments.append(env.name)
+    }
+
+    mutating func unassign(_ env: ClaudeEnvironment) {
+        for index in indices {
+            self[index].environments.removeAll { $0 == env.name || $0 == env.id }
         }
-        return seed
+    }
+
+    func unassigned(_ environments: [ClaudeEnvironment]) -> [ClaudeEnvironment] {
+        environments.filter { owner(of: $0) == nil }
     }
 }
 
@@ -76,7 +106,7 @@ struct ProjectMatcher: Sendable {
     /// (folder, project), deepest first.
     private var folders: [(path: String, project: Int)] = []
 
-    init(projects: [Project], environments: [Environment]) {
+    init(projects: [Project], environments: [ClaudeEnvironment]) {
         for (index, project) in projects.enumerated() {
             for ref in project.environments {
                 for env in environments where env.name == ref || env.id == ref {

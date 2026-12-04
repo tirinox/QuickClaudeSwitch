@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 
 struct LauncherView: View {
     @Bindable var model: LauncherModel
     @FocusState private var searchFocused: Bool
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -19,6 +21,7 @@ struct LauncherView: View {
                 Text("← назад")
                 Text("⌘1–9 открыть №")
                 Text("⌥1–9 проект")
+                Text("⌘, настройки")
                 Text("Esc закрыть")
             }
             .font(.caption)
@@ -27,7 +30,14 @@ struct LauncherView: View {
             .padding(.vertical, 7)
         }
         .frame(width: 960, height: 600)
-        .onAppear { searchFocused = true }
+        .onAppear {
+            searchFocused = true
+            // Settings can only be opened from SwiftUI, so the view lends the model its action.
+            model.onOpenSettings = { [openSettings] in
+                NSApp.activate()
+                openSettings()
+            }
+        }
         .onChange(of: model.showCount) { searchFocused = true }
     }
 

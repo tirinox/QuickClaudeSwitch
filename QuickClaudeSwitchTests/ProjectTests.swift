@@ -11,10 +11,10 @@ private func session(cwd: String, origin: String? = nil, env: String? = nil) thr
 
 struct ProjectMatcherTests {
     let environments = [
-        Environment(id: "e-back", name: "acme-api", cwd: "/P/acme/acme-api"),
-        Environment(id: "e-client", name: "acme-app", cwd: "/P/acme/acme-app"),
-        Environment(id: "e-word", name: "word_game", cwd: "/P/word_game"),
-        Environment(id: "e-php", name: "legacy_php", cwd: "/P/word_game/apps/legacy_php"),
+        ClaudeEnvironment(id: "e-back", name: "acme-api", cwd: "/P/acme/acme-api"),
+        ClaudeEnvironment(id: "e-client", name: "acme-app", cwd: "/P/acme/acme-app"),
+        ClaudeEnvironment(id: "e-word", name: "word_game", cwd: "/P/word_game"),
+        ClaudeEnvironment(id: "e-php", name: "legacy_php", cwd: "/P/word_game/apps/legacy_php"),
     ]
 
     var matcher: ProjectMatcher {
@@ -60,7 +60,7 @@ struct ProjectConfigTests {
 
     @Test func missingFileIsSeededWithOneProjectPerEnvironment() throws {
         defer { try? FileManager.default.removeItem(at: dir) }
-        let envs = [Environment(id: "1", name: "a", cwd: "/a"), Environment(id: "2", name: "b", cwd: "/b")]
+        let envs = [ClaudeEnvironment(id: "1", name: "a", cwd: "/a"), ClaudeEnvironment(id: "2", name: "b", cwd: "/b")]
         let projects = ProjectConfig.load(from: file, environments: envs)
         #expect(projects.map(\.name) == ["a", "b"])
         #expect(ProjectConfig.load(from: file, environments: []) == projects) // written to disk
@@ -77,7 +77,7 @@ struct ProjectConfigTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("[{oops".utf8).write(to: file)
-        #expect(ProjectConfig.load(from: file, environments: [Environment(id: "1", name: "a", cwd: "/a")]).isEmpty)
+        #expect(ProjectConfig.load(from: file, environments: [ClaudeEnvironment(id: "1", name: "a", cwd: "/a")]).isEmpty)
         #expect(try String(contentsOf: file, encoding: .utf8) == "[{oops")
     }
 }
@@ -92,10 +92,60 @@ struct EnvironmentTests {
               "acc2":{"presets":[{"id":"2","name":"empty","target":{"kind":"local","cwd":""}}]}
             }}
             """#.utf8).write(to: url)
-        let envs = Environment.load(from: url).sorted { $0.id < $1.id }
+        let envs = ClaudeEnvironment.load(from: url).sorted { $0.id < $1.id }
         #expect(envs == [
-            Environment(id: "1", name: "acme-api", cwd: "/P/zn"),
-            Environment(id: "2", name: "empty", cwd: ""),
+            ClaudeEnvironment(id: "1", name: "acme-api", cwd: "/P/zn"),
+            ClaudeEnvironment(id: "2", name: "empty", cwd: ""),
         ])
+    }
+}
+
+struct ProjectEditingTests {
+    let back = ClaudeEnvironment(id: "e1", name: "acme-api", cwd: "/P/zn")
+    let client = ClaudeEnvironment(id: "e2", name: "acme-app", cwd: "/P/client")
+    let loose = ClaudeEnvironment(id: "e3", name: "loose", cwd: "/P/loose")
+
+    var projects: [Project] {
+        [Project(name: "A", environments: ["acme-api"]), Project(name: "B", environments: ["e2"])]
+    }
+
+    @Test func ownerFindsByNameOrId() {
+        #expect(projects.owner(of: back) == 0)
+        #expect(projects.owner(of: client) == 1)
+        #expect(projects.owner(of: loose) == nil)
+    }
+
+    @Test func assigningMovesEnvironmentOutOfOtherProject() {
+        var list = projects
+        list.assign(client, to: 0)
+        #expect(list[0].environments == ["acme-api", "acme-app"])
+        #expect(list[1].environments == [])
+    }
+
+    @Test func unassignRemovesEveryReference() {
+        var list = projects
+        list[1].environments.append("acme-api")
+        list.unassign(back)
+        #expect(list.owner(of: back) == nil)
+    }
+
+    @Test func unassignedListsOnlyLooseEnvironments() {
+        #expect(projects.unassigned([back, client, loose]) == [loose])
+    }
+
+    @Test func saveThenLoadRoundTrips() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + "/projects.json")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let list = [Project(name: "Z", environments: ["a"], folders: ["~/Projects/Z"])]
+        try ProjectConfig.save(list, to: file)
+        #expect(try ProjectConfig.loadForEditing(from: file, environments: []) == list)
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("~/Projects/Z")) // slashes unescaped
+    }
+
+    @Test func brokenFileThrowsForEditing() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data("{".utf8).write(to: file)
+        #expect(throws: (any Error).self) { try ProjectConfig.loadForEditing(from: file, environments: []) }
     }
 }

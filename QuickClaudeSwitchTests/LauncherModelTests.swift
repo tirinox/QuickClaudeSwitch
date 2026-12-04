@@ -120,6 +120,13 @@ struct LauncherModelTests {
         #expect(model.currentGroup == 0)
     }
 
+    @Test func commandCommaOpensSettings() {
+        var opened = false
+        model.onOpenSettings = { opened = true }
+        #expect(model.handle(.settings))
+        #expect(opened)
+    }
+
     @Test func groupInfoCounts() {
         let beta = model.info(1)
         #expect(beta.name == "Beta")

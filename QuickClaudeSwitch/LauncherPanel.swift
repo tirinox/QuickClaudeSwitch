@@ -72,6 +72,11 @@ private final class KeyPanel: NSPanel {
 extension LauncherModel.Key {
     init?(_ event: NSEvent) {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // By key position (43 is the comma key), so ⌘, works in any keyboard layout.
+        if modifiers == .command, event.keyCode == 43 {
+            self = .settings
+            return
+        }
         if modifiers == .command || modifiers == .option,
            let n = event.charactersIgnoringModifiers.flatMap(Int.init), (1...9).contains(n) {
             self = modifiers == .command ? .commandDigit(n) : .optionDigit(n)
