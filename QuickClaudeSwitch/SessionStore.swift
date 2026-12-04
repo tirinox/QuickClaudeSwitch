@@ -11,12 +11,16 @@ final class SessionStore {
     nonisolated static let defaultRoot = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/Claude/claude-code-sessions")
 
-    private(set) var sessions: [Session] = []
+    private(set) var sessions: [Session]
 
     @ObservationIgnored private var cache: [URL: SessionLoader.Entry] = [:]
     @ObservationIgnored private var watcher: DirectoryWatcher?
     @ObservationIgnored private var isLoading = false
     @ObservationIgnored private var needsAnotherLoad = false
+
+    init(sessions: [Session] = []) {
+        self.sessions = sessions
+    }
 
     func start(root: URL = defaultRoot) {
         watcher = DirectoryWatcher(url: root) { [weak self] in self?.reload(root: root) }

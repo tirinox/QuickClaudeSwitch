@@ -1,45 +1,61 @@
-import AppKit
 import SwiftUI
 
 struct LauncherView: View {
-    let store: SessionStore
-    @State private var query = ""
+    @Bindable var model: LauncherModel
     @FocusState private var searchFocused: Bool
 
-    private var visible: [Session] {
-        let live = store.sessions.filter { !$0.isArchived }
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return live }
-        return live.filter { $0.searchText.localizedCaseInsensitiveContains(q) }
-    }
-
     var body: some View {
+        let sessions = model.visible
         VStack(alignment: .leading, spacing: 0) {
-            TextField("Сессия, проект, ветка…", text: $query)
+            TextField("Сессия, проект, ветка…", text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))
                 .focused($searchFocused)
                 .padding(16)
             Divider()
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(visible) { session in
-                        Button { NSWorkspace.shared.open(session.url) } label: {
-                            SessionRow(session: session)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
+                            Button { model.onOpen(session) } label: {
+                                SessionRow(
+                                    session: session,
+                                    hint: index < 9 ? "⌘\(index + 1)" : nil,
+                                    isSelected: session.id == model.selectedID
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .id(session.id)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(8)
                 }
-                .padding(8)
+                .onChange(of: model.selectedID) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
             }
+            Divider()
+            HStack(spacing: 14) {
+                Text("↑↓ выбрать")
+                Text("↵ открыть")
+                Text("⌘1–9 открыть №")
+                Text("Esc закрыть")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
         }
         .frame(width: 960, height: 600)
         .onAppear { searchFocused = true }
+        .onChange(of: model.showCount) { searchFocused = true }
     }
 }
 
 private struct SessionRow: View {
     let session: Session
+    let hint: String?
+    let isSelected: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -61,11 +77,18 @@ private struct SessionRow: View {
                 }
             }
             Spacer(minLength: 8)
-            Text("\(ageLabel(session.lastActivityAt)) · \(session.turns) запр.")
-                .font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text("\(ageLabel(session.lastActivityAt)) · \(session.turns) запр.")
+                if let hint {
+                    Text(hint).monospacedDigit()
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
+        .background(isSelected ? Color.accentColor.opacity(0.22) : .clear, in: .rect(cornerRadius: 8))
         .contentShape(Rectangle())
     }
 }

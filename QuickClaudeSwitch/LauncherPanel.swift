@@ -6,12 +6,15 @@ import SwiftUI
 final class LauncherPanel {
     static let shared = LauncherPanel()
 
+    let model = LauncherModel(store: .shared)
     private lazy var panel: NSPanel = makePanel()
+    private var keyMonitor: Any?
 
     func toggle() {
         if panel.isVisible {
             panel.orderOut(nil)
         } else {
+            model.prepareForShow()
             panel.center()
             panel.makeKeyAndOrderFront(nil)
         }
@@ -35,7 +38,22 @@ final class LauncherPanel {
         for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             panel.standardWindowButton(button)?.isHidden = true
         }
-        panel.contentView = NSHostingView(rootView: LauncherView(store: .shared))
+        panel.contentView = NSHostingView(rootView: LauncherView(model: model))
+
+        model.onOpen = { [weak panel] session in
+            NSWorkspace.shared.open(session.url)
+            panel?.orderOut(nil)
+        }
+        // Keys are taken before the search field sees them, so ↑↓ ↵ work while typing.
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak panel] event in
+            guard event.window === panel, let key = LauncherModel.Key(event) else { return event }
+            MainActor.assumeIsolated {
+                if self?.model.handle(key) == false, key == .escape {
+                    panel?.orderOut(nil)
+                }
+            }
+            return nil
+        }
         return panel
     }
 }
@@ -48,9 +66,23 @@ private final class KeyPanel: NSPanel {
         super.resignKey()
         orderOut(nil)
     }
+}
 
-    // Esc
-    override func cancelOperation(_ sender: Any?) {
-        orderOut(nil)
+extension LauncherModel.Key {
+    init?(_ event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if modifiers == .command, let n = event.charactersIgnoringModifiers.flatMap(Int.init), (1...9).contains(n) {
+            self = .commandDigit(n)
+            return
+        }
+        // Arrow keys carry .numericPad and .function; anything else (⇧, ⌥, ⌘) stays with the text field.
+        guard modifiers.subtracting([.numericPad, .function]).isEmpty else { return nil }
+        switch event.keyCode {
+        case 126: self = .up
+        case 125: self = .down
+        case 36, 76: self = .enter
+        case 53: self = .escape
+        default: return nil
+        }
     }
 }
