@@ -26,6 +26,8 @@ struct Session: Identifiable, Hashable, Sendable {
     var statusDetail: String?
     var needsAction: String?
     var previousTitles: [String]
+    /// Set by SessionStore from the hook state files; not part of the session file.
+    var hook: HookState?
 
     var url: URL { URL(string: "claude://claude.ai/epitaxy/\(id)")! }
 
@@ -37,7 +39,14 @@ struct Session: Identifiable, Hashable, Sendable {
     /// File-only rules (DESIGN.md §2). Hooks will add "waiting for permission" later.
     /// An open turn wins over a "blocked" summary: that summary is from the previous turn.
     func status(now: Date) -> Status {
-        if turnOpen { return .working }
+        if let hook, now.timeIntervalSince(hook.time) < Self.staleAfter {
+            switch hook.kind {
+            case .permission, .question: return .waiting
+            case .failed: return .failed
+            case .working, .idle: break
+            }
+        }
+        if turnOpen || isWorkingByHook(now: now) { return .working }
         if hasError { return .failed }
         if now.timeIntervalSince(lastActivityAt) > Self.staleAfter { return .sleeping }
         if statusCategory == "blocked" || !(needsAction ?? "").isEmpty { return .waiting }
@@ -45,9 +54,16 @@ struct Session: Identifiable, Hashable, Sendable {
         return .sleeping
     }
 
+    private func isWorkingByHook(now: Date) -> Bool {
+        guard let hook, hook.kind == .working else { return false }
+        return now.timeIntervalSince(hook.time) < HookState.workingExpiresAfter
+    }
+
     /// The second line of a row: the question to the user, else what the last turn did.
     var subtitle: String? {
+        if hook?.kind == .permission, status == .waiting { return "Ждёт разрешения" }
         if let q = needsAction, !q.isEmpty { return q }
+        if hook?.kind == .question, status == .waiting { return "Задаёт вопрос" }
         return statusDetail
     }
 
@@ -95,5 +111,6 @@ extension Session: Decodable {
         statusDetail = sum(.statusDetail)
         needsAction = sum(.needsAction)
         previousTitles = opt(.previousTitles) ?? []
+        hook = nil
     }
 }

@@ -11,20 +11,43 @@ final class SessionStore {
     nonisolated static let defaultRoot = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/Claude/claude-code-sessions")
 
+    /// With hook states applied.
     private(set) var sessions: [Session]
 
+    @ObservationIgnored private var loaded: [Session]
+    @ObservationIgnored private var hookStates: [String: HookState] = [:]
     @ObservationIgnored private var cache: [URL: SessionLoader.Entry] = [:]
     @ObservationIgnored private var watcher: DirectoryWatcher?
+    @ObservationIgnored private var hookWatcher: DirectoryWatcher?
     @ObservationIgnored private var isLoading = false
     @ObservationIgnored private var needsAnotherLoad = false
 
     init(sessions: [Session] = []) {
         self.sessions = sessions
+        self.loaded = sessions
     }
 
-    func start(root: URL = defaultRoot) {
+    func start(root: URL = defaultRoot, hooks: URL = HookState.directory) {
         watcher = DirectoryWatcher(url: root) { [weak self] in self?.reload(root: root) }
         reload(root: root)
+        // The folder must exist for FSEvents to report files the hook writes into it later.
+        try? FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: true)
+        hookWatcher = DirectoryWatcher(url: hooks) { [weak self] in self?.reloadHooks(from: hooks) }
+        reloadHooks(from: hooks)
+    }
+
+    /// A handful of tiny files: read on the main thread.
+    func reloadHooks(from directory: URL = HookState.directory) {
+        hookStates = HookState.loadAll(from: directory)
+        merge()
+    }
+
+    private func merge() {
+        sessions = loaded.map { session in
+            var session = session
+            session.hook = session.cliSessionId.flatMap { hookStates[$0] }
+            return session
+        }
     }
 
     func reload(root: URL = defaultRoot) {
@@ -39,7 +62,8 @@ final class SessionStore {
 
     private func apply(_ result: SessionLoader.Result, root: URL) {
         cache = result.cache
-        sessions = result.sessions
+        loaded = result.sessions
+        merge()
         isLoading = false
         if needsAnotherLoad {
             needsAnotherLoad = false
@@ -86,7 +110,7 @@ enum SessionLoader {
 
 /// FSEvents on a folder tree; calls back on the main queue, at most every 0.3 s.
 @MainActor
-private final class DirectoryWatcher {
+final class DirectoryWatcher {
     private nonisolated(unsafe) var stream: FSEventStreamRef?
     private let onChange: @MainActor () -> Void
 

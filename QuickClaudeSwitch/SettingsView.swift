@@ -9,6 +9,8 @@ struct SettingsView: View {
                 .tabItem { Label("Проекты", systemImage: "folder") }
             HotkeysSettingsView()
                 .tabItem { Label("Хоткеи", systemImage: "keyboard") }
+            StatusSettingsView()
+                .tabItem { Label("Статусы", systemImage: "waveform.path.ecg") }
         }
         .frame(width: 720, height: 520)
     }
@@ -21,6 +23,53 @@ private struct HotkeysSettingsView: View {
             KeyboardShortcuts.Recorder("Хоткей 2 — показать окно:", name: .showLauncherAlt)
         }
         .padding(20)
+    }
+}
+
+/// Installs or removes our Claude Code hooks: they add "waiting for permission" and instant status changes.
+private struct StatusSettingsView: View {
+    @State private var installed = HooksInstaller.isInstalled()
+    @State private var message: String?
+    @State private var isError = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Circle().fill(installed ? .green : .gray).frame(width: 10, height: 10)
+                Text("Хуки Claude Code: \(installed ? "установлены" : "не установлены")").font(.headline)
+                Spacer()
+                Button(installed ? "Удалить" : "Установить", action: toggle)
+                    .buttonStyle(.borderedProminent)
+            }
+            Text("""
+                Без хуков статус берётся только из файлов приложения Claude: не видно, что сессия ждёт \
+                разрешения, и смена статуса приходит позже. Хуки дописываются в ~/.claude/settings.json \
+                (перед этим рядом кладётся резервная копия) и действуют в сессиях, начатых или \
+                продолженных после установки.
+                """)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let message {
+                Text(message)
+                    .foregroundStyle(isError ? .red : .secondary)
+                    .textSelection(.enabled)
+            }
+            Spacer()
+        }
+        .padding(20)
+        .onAppear { installed = HooksInstaller.isInstalled() }
+    }
+
+    private func toggle() {
+        do {
+            let backup = installed ? try HooksInstaller.uninstall() : try HooksInstaller.install()
+            installed = HooksInstaller.isInstalled()
+            isError = false
+            message = backup.map { "Резервная копия: \(($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)" }
+        } catch {
+            isError = true
+            message = "Не получилось: \(error.localizedDescription). settings.json не изменён."
+        }
     }
 }
 

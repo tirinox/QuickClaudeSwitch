@@ -52,7 +52,10 @@
 
 «Ждёт ответа» и «не прочитано» старше **5 дней** после последней активности считаются «спит»: это брошенные, а не ждущие (без правила было 63 ждущих и 212 непрочитанных из 960). «Работает» и «сбой» не стареют.
 Проверено: «работает» по `turnOpenAt`. Остальное выведено из полей — проверить на живых переходах до кода.
-Хуки — правка `~/.claude/settings.json`: только по согласию, с резервной копией.
+Хуки — правка `~/.claude/settings.json`: только кнопкой в Настройки › Статусы, с резервной копией `settings.json.qcs-backup-<время>` рядом; наши записи помечены комментарием `# QuickClaudeSwitch`, удаление убирает только их.
+Скрипт `~/Library/Application Support/QuickClaudeSwitch/hook.sh` пишет `<состояние> <unix-время>` в `hooks/<cliSessionId>` (атомарно, без лога, который бы рос):
+UserPromptSubmit / PostToolUse / PostToolUseFailure / PermissionDenied → `working`; PreToolUse → `working`, а AskUserQuestion / ExitPlanMode → `question`; PermissionRequest и Notification `permission_prompt` → `permission`; Notification `elicitation_dialog` → `question`; Stop → `idle`; StopFailure → `failed`; SessionEnd → файл удаляется.
+`permission` / `question` → «ждёт тебя» (подпись «Ждёт разрешения» / вопрос); `working` из хука живёт 30 мин без новых событий; `idle` возвращает правила по файлу.
 
 ## 3. Проекты
 
