@@ -47,12 +47,13 @@ final class LauncherPanel {
         // Keys are taken before the search field sees them, so ↑↓ ↵ work while typing.
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak panel] event in
             guard event.window === panel, let key = LauncherModel.Key(event) else { return event }
-            MainActor.assumeIsolated {
-                if self?.model.handle(key) == false, key == .escape {
-                    panel?.orderOut(nil)
-                }
+            let consumed = MainActor.assumeIsolated {
+                if self?.model.handle(key) == true { return true }
+                guard key == .escape else { return false }
+                panel?.orderOut(nil)
+                return true
             }
-            return nil
+            return consumed ? nil : event
         }
         return panel
     }
@@ -71,8 +72,9 @@ private final class KeyPanel: NSPanel {
 extension LauncherModel.Key {
     init?(_ event: NSEvent) {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if modifiers == .command, let n = event.charactersIgnoringModifiers.flatMap(Int.init), (1...9).contains(n) {
-            self = .commandDigit(n)
+        if modifiers == .command || modifiers == .option,
+           let n = event.charactersIgnoringModifiers.flatMap(Int.init), (1...9).contains(n) {
+            self = modifiers == .command ? .commandDigit(n) : .optionDigit(n)
             return
         }
         // Arrow keys carry .numericPad and .function; anything else (⇧, ⌥, ⌘) stays with the text field.
@@ -80,6 +82,9 @@ extension LauncherModel.Key {
         switch event.keyCode {
         case 126: self = .up
         case 125: self = .down
+        case 123: self = .left
+        case 124: self = .right
+        case 48: self = .tab
         case 36, 76: self = .enter
         case 53: self = .escape
         default: return nil

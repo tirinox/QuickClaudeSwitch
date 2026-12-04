@@ -1,0 +1,109 @@
+import Foundation
+
+/// An environment (preset) of the Claude desktop app: a named folder sessions are started in.
+struct Environment: Hashable, Sendable {
+    let id: String
+    let name: String
+    let cwd: String
+
+    static let presetsURL = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Library/Application Support/Claude/ccd-session-presets.json")
+
+    /// `byAccount.<account>.presets[]` of the app's presets file; anything unreadable is skipped.
+    static func load(from url: URL = presetsURL) -> [Environment] {
+        guard let data = try? Data(contentsOf: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let accounts = root["byAccount"] as? [String: Any]
+        else { return [] }
+        return accounts.values.flatMap { account -> [Environment] in
+            let presets = (account as? [String: Any])?["presets"] as? [[String: Any]] ?? []
+            return presets.compactMap { preset in
+                guard let id = preset["id"] as? String, let name = preset["name"] as? String else { return nil }
+                let cwd = (preset["target"] as? [String: Any])?["cwd"] as? String ?? ""
+                return Environment(id: id, name: name, cwd: cwd)
+            }
+        }
+    }
+}
+
+/// A user-defined group of environments and folders. Its place in the list is its ⌥ number.
+struct Project: Codable, Hashable, Sendable {
+    var name: String
+    /// Environment names or ids.
+    var environments: [String] = []
+    /// Extra folders, for sessions started outside any environment. `~` is allowed.
+    var folders: [String] = []
+
+    init(name: String, environments: [String] = [], folders: [String] = []) {
+        self.name = name
+        self.environments = environments
+        self.folders = folders
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        environments = try c.decodeIfPresent([String].self, forKey: .environments) ?? []
+        folders = try c.decodeIfPresent([String].self, forKey: .folders) ?? []
+    }
+}
+
+/// `~/.config/QuickClaudeSwitch/projects.json`, edited by hand until the settings window has a Projects tab.
+enum ProjectConfig {
+    static let url = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: ".config/QuickClaudeSwitch/projects.json")
+
+    /// Missing file: write one project per environment, for the user to merge. Unreadable file: no projects,
+    /// and the file is left alone so a typo never costs the user their config.
+    static func load(from url: URL = url, environments: [Environment]) -> [Project] {
+        if let data = try? Data(contentsOf: url) {
+            return (try? JSONDecoder().decode([Project].self, from: data)) ?? []
+        }
+        let seed = environments.map { Project(name: $0.name, environments: [$0.name]) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        if let data = try? encoder.encode(seed) {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url)
+        }
+        return seed
+    }
+}
+
+/// Which project a session belongs to: by its environment, else by the deepest folder that holds its cwd.
+struct ProjectMatcher: Sendable {
+    private var projectByEnvironmentID: [String: Int] = [:]
+    /// (folder, project), deepest first.
+    private var folders: [(path: String, project: Int)] = []
+
+    init(projects: [Project], environments: [Environment]) {
+        for (index, project) in projects.enumerated() {
+            for ref in project.environments {
+                for env in environments where env.name == ref || env.id == ref {
+                    if projectByEnvironmentID[env.id] == nil { projectByEnvironmentID[env.id] = index }
+                    // Older sessions carry no environment id: the environment's folder catches them.
+                    if !env.cwd.isEmpty { folders.append((Self.normalize(env.cwd), index)) }
+                }
+            }
+            for folder in project.folders {
+                folders.append((Self.normalize((folder as NSString).expandingTildeInPath), index))
+            }
+        }
+        // Deepest first; the sort is stable, so on a tie the earlier project wins.
+        folders.sort { $0.path.count > $1.path.count }
+    }
+
+    func project(for session: Session) -> Int? {
+        if let env = session.environmentId, let index = projectByEnvironmentID[env] { return index }
+        for path in [session.cwd, session.originCwd].compactMap({ $0 }).filter({ !$0.isEmpty }).map(Self.normalize) {
+            if let match = folders.first(where: { path == $0.path || path.hasPrefix($0.path + "/") }) {
+                return match.project
+            }
+        }
+        return nil
+    }
+
+    private static func normalize(_ path: String) -> String {
+        path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+}

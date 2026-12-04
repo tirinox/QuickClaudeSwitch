@@ -10,6 +10,8 @@ struct Session: Identifiable, Hashable, Sendable {
     var cliSessionId: String?
     var title: String
     var cwd: String
+    /// Where the session started; differs from `cwd` in a worktree.
+    var originCwd: String?
     var environmentId: String?
     var branch: String?
     var createdAt: Date
@@ -56,7 +58,7 @@ struct Session: Identifiable, Hashable, Sendable {
 
 extension Session: Decodable {
     private enum Key: String, CodingKey {
-        case sessionId, cliSessionId, title, cwd, startedFromEnvironmentId, envScopeId, branch
+        case sessionId, cliSessionId, title, cwd, originCwd, startedFromEnvironmentId, envScopeId, branch
         case createdAt, lastActivityAt, lastFocusedAt, completedTurns, isArchived, isStarred
         case turnOpenAt, error, postTurnSummary, previousTitles
     }
@@ -78,6 +80,7 @@ extension Session: Decodable {
         cliSessionId = opt(.cliSessionId)
         title = opt(.title) ?? "Без названия"
         cwd = opt(.cwd) ?? ""
+        originCwd = opt(.originCwd)
         environmentId = opt(.startedFromEnvironmentId) ?? opt(.envScopeId)
         branch = opt(.branch)
         createdAt = date(.createdAt) ?? .distantPast

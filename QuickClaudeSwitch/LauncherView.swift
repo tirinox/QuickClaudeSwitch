@@ -5,40 +5,20 @@ struct LauncherView: View {
     @FocusState private var searchFocused: Bool
 
     var body: some View {
-        let sessions = model.visible
         VStack(alignment: .leading, spacing: 0) {
-            TextField("Сессия, проект, ветка…", text: $model.query)
-                .textFieldStyle(.plain)
-                .font(.system(size: 17))
-                .focused($searchFocused)
-                .padding(16)
+            searchBar
             Divider()
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
-                            Button { model.onOpen(session) } label: {
-                                SessionRow(
-                                    session: session,
-                                    hint: index < 9 ? "⌘\(index + 1)" : nil,
-                                    isSelected: session.id == model.selectedID
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .id(session.id)
-                        }
-                    }
-                    .padding(8)
-                }
-                .onChange(of: model.selectedID) { _, id in
-                    if let id { proxy.scrollTo(id) }
-                }
-            }
+            projectChips
+            Divider()
+            list
             Divider()
             HStack(spacing: 14) {
                 Text("↑↓ выбрать")
                 Text("↵ открыть")
+                Text("→ в проект")
+                Text("← назад")
                 Text("⌘1–9 открыть №")
+                Text("⌥1–9 проект")
                 Text("Esc закрыть")
             }
             .font(.caption)
@@ -49,6 +29,122 @@ struct LauncherView: View {
         .frame(width: 960, height: 600)
         .onAppear { searchFocused = true }
         .onChange(of: model.showCount) { searchFocused = true }
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            if let group = model.currentGroup {
+                Button("‹ \(model.groupName(group))") { model.back() }
+                    .buttonStyle(.bordered)
+            }
+            TextField("Сессия, проект, ветка…", text: $model.query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 17))
+                .focused($searchFocused)
+        }
+        .padding(16)
+    }
+
+    private var projectChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(model.projects.enumerated()), id: \.offset) { index, project in
+                    let waiting = model.info(index).waiting
+                    let isCurrent = model.currentGroup == index
+                    Button {
+                        isCurrent ? model.back() : model.enter(index)
+                    } label: {
+                        HStack(spacing: 5) {
+                            if index < 9 {
+                                Text("⌥\(index + 1)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Text(project.name)
+                            if waiting > 0 {
+                                Text("\(waiting)")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 5)
+                                    .background(.orange, in: .capsule)
+                                    .foregroundStyle(.black)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(isCurrent ? Color.accentColor.opacity(0.3) : Color.secondary.opacity(0.12),
+                                    in: .rect(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(model.numberedRows, id: \.row.id) { item in
+                        rowView(item.row, number: item.number)
+                            .id(item.row.id)
+                    }
+                }
+                .padding(8)
+            }
+            .onChange(of: model.selectedID) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rowView(_ row: LauncherModel.Row, number: Int?) -> some View {
+        let isSelected = row.id == model.selectedID
+        switch row {
+        case .section(let title, let count):
+            Text("\(title.uppercased())  \(count)")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(title == "Ждут тебя" ? .orange : .secondary)
+                .padding(.horizontal, 10)
+                .padding(.top, 10)
+                .padding(.bottom, 2)
+        case .group(let group):
+            Button { model.enter(group) } label: {
+                GroupRow(info: model.info(group), isSelected: isSelected)
+            }
+            .buttonStyle(.plain)
+        case .session(let session):
+            Button { model.onOpen(session) } label: {
+                SessionRow(session: session, hint: number.map { "⌘\($0)" }, isSelected: isSelected)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct GroupRow: View {
+    let info: LauncherModel.GroupInfo
+    let isSelected: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(info.name).fontWeight(.semibold)
+            Text(details).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Text("›").foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+        .background(isSelected ? Color.accentColor.opacity(0.22) : .clear, in: .rect(cornerRadius: 8))
+        .contentShape(Rectangle())
+    }
+
+    private var details: String {
+        var parts = ["\(info.total) сессий"]
+        if info.working > 0 { parts.append("\(info.working) работает") }
+        if info.waiting > 0 { parts.append("\(info.waiting) ждут") }
+        return parts.joined(separator: " · ")
     }
 }
 
