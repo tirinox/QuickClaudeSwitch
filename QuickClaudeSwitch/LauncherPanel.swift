@@ -35,7 +35,7 @@ final class LauncherPanel {
         for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             panel.standardWindowButton(button)?.isHidden = true
         }
-        panel.contentView = NSHostingView(rootView: LauncherView())
+        panel.contentView = NSHostingView(rootView: LauncherView(store: .shared))
         return panel
     }
 }
