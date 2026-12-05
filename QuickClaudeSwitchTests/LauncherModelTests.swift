@@ -62,8 +62,37 @@ struct LauncherModelTests {
         model.selectedID = "group:0"
         model.handle(.enter)
         #expect(model.currentGroup == 0)
-        #expect(rowIDs == ["section:Alpha", "session:a1", "session:a2", "session:a3", "session:a4"])
-        #expect(model.selectedID == "session:a1")
+        #expect(rowIDs == ["section:Alpha", "new:/P/alpha", "session:a1", "session:a2", "session:a3", "session:a4"])
+        #expect(model.selectedID == "new:/P/alpha") // the common case: ⌥N, ↵ starts a session there
+    }
+
+    @Test func enterOnNewSessionOpensDraftInThatFolder() {
+        var urls: [URL] = []
+        model.onNewSession = { urls.append($0) }
+        model.enter(0)
+        model.handle(.enter)
+        #expect(urls.map(\.absoluteString) == ["claude://code/new?folder=/P/alpha"])
+    }
+
+    @Test func newSessionTargetsComeFromEnvironmentsThenFoldersWithoutDuplicates() {
+        model.loadProjects = {
+            ([Project(name: "Acme", environments: ["api", "no-folder"], folders: ["/P/acme/api", "/P/acme/web"])],
+             [ClaudeEnvironment(id: "1", name: "api", cwd: "/P/acme/api"), ClaudeEnvironment(id: "2", name: "no-folder", cwd: "")])
+        }
+        model.prepareForShow()
+        #expect(model.newSessionTargets(0) == [
+            .init(label: "api", folder: "/P/acme/api"),
+            .init(label: "web", folder: "/P/acme/web"),
+        ])
+        #expect(model.newSessionTargets(1).isEmpty) // "no project" has nowhere to start
+    }
+
+    @Test func newSessionURLEncodesTheFolder() {
+        let url = LauncherModel.newSessionURL(folder: "/Users/me/My Проект & co")
+        let folder = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "folder" }?.value
+        #expect(folder == "/Users/me/My Проект & co")
+        #expect(url.absoluteString.hasPrefix("claude://code/new?folder="))
+        #expect(LauncherModel.newSessionURL(folder: "/P/C++").absoluteString == "claude://code/new?folder=/P/C%2B%2B")
     }
 
     @Test func rightOnSessionGoesIntoItsProject() {

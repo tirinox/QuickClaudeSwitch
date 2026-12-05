@@ -18,18 +18,27 @@ final class LauncherModel {
         /// A project; `projects.count` stands for "no project".
         case group(Int)
         case session(Session)
+        /// "New session" in one of the current project's folders.
+        case newSession(NewSessionTarget)
 
         var id: String {
             switch self {
             case .section(let title, _): "section:\(title)"
             case .group(let index): "group:\(index)"
             case .session(let session): "session:\(session.id)"
+            case .newSession(let target): "new:\(target.folder)"
             }
         }
 
         var isSelectable: Bool {
             if case .section = self { false } else { true }
         }
+    }
+
+    struct NewSessionTarget: Equatable {
+        /// The environment's name, or the folder's own name.
+        let label: String
+        let folder: String
     }
 
     struct GroupInfo {
@@ -53,6 +62,7 @@ final class LauncherModel {
     var selectedID: Row.ID?
 
     private(set) var projects: [Project] = []
+    private var environments: [ClaudeEnvironment] = []
     private var matcher = ProjectMatcher(projects: [], environments: [])
 
     /// Bumped on every show, so the view can put the cursor back into the search field.
@@ -60,6 +70,7 @@ final class LauncherModel {
 
     @ObservationIgnored var onOpen: (Session) -> Void = { _ in }
     @ObservationIgnored var onOpenSettings: () -> Void = {}
+    @ObservationIgnored var onNewSession: (URL) -> Void = { _ in }
 
     /// Read on every show, so edits to projects.json apply without a restart.
     @ObservationIgnored var loadProjects: () -> ([Project], [ClaudeEnvironment]) = {
@@ -95,6 +106,36 @@ final class LauncherModel {
 
     private var live: [Session] { store.sessions.filter { !$0.isArchived } }
 
+    /// Where a new session of the project can start: its environments' folders, then its own folders.
+    func newSessionTargets(_ group: Int) -> [NewSessionTarget] {
+        guard projects.indices.contains(group) else { return [] }
+        let project = projects[group]
+        var targets: [NewSessionTarget] = []
+        for ref in project.environments {
+            for env in environments where (env.name == ref || env.id == ref) && !env.cwd.isEmpty {
+                targets.append(NewSessionTarget(label: env.name, folder: env.cwd))
+            }
+        }
+        for folder in project.folders {
+            let path = (folder as NSString).expandingTildeInPath
+            targets.append(NewSessionTarget(label: (path as NSString).lastPathComponent, folder: path))
+        }
+        var seen = Set<String>()
+        return targets.filter { seen.insert($0.folder).inserted }
+    }
+
+    /// The Claude app's own link for a new Code session in a folder (a draft: nothing starts until you send).
+    static func newSessionURL(folder: String) -> URL {
+        var components = URLComponents()
+        components.scheme = "claude"
+        components.host = "code"
+        components.path = "/new"
+        components.queryItems = [URLQueryItem(name: "folder", value: folder)]
+        // The app reads the query with URLSearchParams, which turns a bare "+" into a space.
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return components.url!
+    }
+
     var rows: [Row] {
         let live = self.live
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -107,7 +148,9 @@ final class LauncherModel {
 
         if let currentGroup {
             let mine = live.filter { group(of: $0) == currentGroup }
-            return [.section(groupName(currentGroup), count: mine.count)] + mine.map(Row.session)
+            return [.section(groupName(currentGroup), count: mine.count)]
+                + newSessionTargets(currentGroup).map(Row.newSession)
+                + mine.map(Row.session)
         }
 
         var rows: [Row] = []
@@ -145,6 +188,7 @@ final class LauncherModel {
     func prepareForShow() {
         let (projects, environments) = loadProjects()
         self.projects = projects
+        self.environments = environments
         matcher = ProjectMatcher(projects: projects, environments: environments)
         currentGroup = nil
         query = ""
@@ -171,6 +215,7 @@ final class LauncherModel {
         switch row {
         case .session(let session): onOpen(session)
         case .group(let group): enter(group)
+        case .newSession(let target): onNewSession(Self.newSessionURL(folder: target.folder))
         case .section: break
         }
     }
@@ -198,7 +243,7 @@ final class LauncherModel {
             switch selectable[current] {
             case .group(let group): enter(group)
             case .session(let session): enter(group(of: session))
-            case .section: break
+            case .section, .newSession: break
             }
 
         case .left:

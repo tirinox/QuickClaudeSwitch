@@ -44,6 +44,10 @@ final class LauncherPanel {
             NSWorkspace.shared.open(session.url)
             panel?.orderOut(nil)
         }
+        model.onNewSession = { [weak panel] url in
+            NSWorkspace.shared.open(url)
+            panel?.orderOut(nil)
+        }
         // Keys are taken before the search field sees them, so ↑↓ ↵ work while typing.
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak panel] event in
             guard event.window === panel, let key = LauncherModel.Key(event) else { return event }

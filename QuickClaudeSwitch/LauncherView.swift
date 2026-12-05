@@ -5,6 +5,7 @@ struct LauncherView: View {
     @Bindable var model: LauncherModel
     @FocusState private var searchFocused: Bool
     @Environment(\.openSettings) private var openSettings
+    @State private var usage = UsageMeter()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -14,6 +15,10 @@ struct LauncherView: View {
             Divider()
             list
             Divider()
+            if !usage.limits.isEmpty {
+                usageBars
+                Divider()
+            }
             HStack(spacing: 14) {
                 Text("↑↓ выбрать")
                 Text("↵ открыть")
@@ -32,13 +37,41 @@ struct LauncherView: View {
         .frame(width: 960, height: 600)
         .onAppear {
             searchFocused = true
+            usage.refresh()
             // Settings can only be opened from SwiftUI, so the view lends the model its action.
             model.onOpenSettings = { [openSettings] in
                 NSApp.activate()
                 openSettings()
             }
         }
-        .onChange(of: model.showCount) { searchFocused = true }
+        .onChange(of: model.showCount) {
+            searchFocused = true
+            usage.refresh()
+        }
+    }
+
+    private var usageBars: some View {
+        HStack(spacing: 24) {
+            ForEach(usage.limits, id: \.name) { limit in
+                HStack(spacing: 8) {
+                    Text(limit.name).fontWeight(.medium)
+                    ProgressView(value: min(limit.percent, 100), total: 100)
+                        .tint(limit.percent >= 90 ? .red : limit.percent >= 70 ? .orange : .green)
+                        .frame(width: 120)
+                    Text("\(Int(limit.percent.rounded()))%").monospacedDigit()
+                    if let reset = limit.resetsAt, reset > .now {
+                        Text("сброс через \(ageLabel(.now, now: reset))").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Spacer()
+            if let stale = usage.staleSince {
+                Text("данные \(ageLabel(stale)) назад").foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 7)
     }
 
     private var searchBar: some View {
@@ -123,12 +156,37 @@ struct LauncherView: View {
                 GroupRow(info: model.info(group), isSelected: isSelected)
             }
             .buttonStyle(.plain)
+        case .newSession(let target):
+            Button { model.activate(row) } label: {
+                NewSessionRow(target: target, isSelected: isSelected)
+            }
+            .buttonStyle(.plain)
         case .session(let session):
             Button { model.onOpen(session) } label: {
                 SessionRow(session: session, hint: number.map { "⌘\($0)" }, isSelected: isSelected)
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+private struct NewSessionRow: View {
+    let target: LauncherModel.NewSessionTarget
+    let isSelected: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "plus.circle.fill").foregroundStyle(.tint)
+            Text("Новая сессия").fontWeight(.medium)
+            Text(target.label).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Text((target.folder as NSString).abbreviatingWithTildeInPath)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(isSelected ? Color.accentColor.opacity(0.22) : .clear, in: .rect(cornerRadius: 8))
+        .contentShape(Rectangle())
     }
 }
 
