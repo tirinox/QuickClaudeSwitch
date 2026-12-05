@@ -84,6 +84,12 @@ struct LauncherView: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))
                 .focused($searchFocused)
+            Button { model.onOpenSettings() } label: {
+                Image(systemName: "gearshape").font(.system(size: 15))
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .help("Настройки (⌘,)")
         }
         .padding(16)
     }
