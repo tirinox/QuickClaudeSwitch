@@ -39,23 +39,38 @@ struct LauncherModelTests {
 
     private var rowIDs: [String] { model.rows.map(\.id) }
 
-    @Test func topLevelShowsWaitingThenEachProjectsRecentSessions() {
+    @Test func topLevelShowsRecentThenProjectsWithEachSessionOnce() {
         #expect(rowIDs == [
-            "section:Ждут тебя", "session:b1",
-            "group:0", "session:a1", "session:a2", "session:a3", // 3 per project; a4 hidden
-            "group:1",                                            // b1 is already in "waiting"
-            "group:2", "session:x1",                              // no project
+            "section:Недавние", "session:a1", "session:b1", "session:a2", "session:x1", "session:a3",
+            "group:0", "session:a4", // only what "recent" didn't show
+            "group:1",               // b1 is already in "recent"
+            "group:2",               // no project: kept, its session is in "recent"
         ])
-        #expect(model.selectedID == "session:b1")
+        #expect(model.selectedID == "session:b1") // still the first waiting one
+    }
+
+    @Test func waitingSessionOutsideRecentGetsItsOwnSection() throws {
+        var sessions = try (1...5).map { try make("r\($0)", "Recent \($0)", in: "alpha", minutesAgo: $0) }
+        sessions.append(try make("w", "Old question", in: "beta", minutesAgo: 60, waiting: true))
+        let model = LauncherModel(store: SessionStore(sessions: sessions))
+        model.loadProjects = { ([Project(name: "Alpha", folders: ["/P/alpha"])], []) }
+        model.prepareForShow()
+        let ids = model.rows.map(\.id)
+        #expect(Array(ids.prefix(9)) == [
+            "section:Недавние", "session:r1", "session:r2", "session:r3", "session:r4", "session:r5",
+            "section:Ждут тебя", "session:w", "group:0",
+        ])
+        #expect(model.selectedID == "session:w")
     }
 
     @Test func arrowsSkipSectionsAndStopAtEnds() {
         model.handle(.up)
-        #expect(model.selectedID == "session:b1")
-        model.handle(.down)
-        #expect(model.selectedID == "group:0")
+        model.handle(.up)
+        #expect(model.selectedID == "session:a1")
+        for _ in 0..<5 { model.handle(.down) }
+        #expect(model.selectedID == "group:0") // the section title in between is skipped
         for _ in 0..<20 { model.handle(.down) }
-        #expect(model.selectedID == "session:x1")
+        #expect(model.selectedID == "group:2")
     }
 
     @Test func enterOnProjectGoesInAndShowsAllItsSessions() {
@@ -128,8 +143,8 @@ struct LauncherModelTests {
     }
 
     @Test func commandDigitCountsSessionsOnly() {
-        model.handle(.commandDigit(2)) // b1, a1: the 2nd session row
-        #expect(opened.ids == ["a1"])
+        model.handle(.commandDigit(2)) // a1, b1: the 2nd session row
+        #expect(opened.ids == ["b1"])
     }
 
     @Test func searchIsFlatAndScopedToCurrentProject() {

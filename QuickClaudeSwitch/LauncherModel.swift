@@ -49,6 +49,7 @@ final class LauncherModel {
     }
 
     static let sessionsPerGroup = 3
+    static let recentCount = 5
 
     let store: SessionStore
 
@@ -153,21 +154,30 @@ final class LauncherModel {
                 + mine.map(Row.session)
         }
 
+        // Top level: what you worked on last, then what waits for you and isn't among those,
+        // then each project's next most recent. A session is listed once.
         var rows: [Row] = []
-        let waiting = live.filter(\.needsYou)
+        let recent = Array(live.prefix(Self.recentCount))
+        if !recent.isEmpty {
+            rows.append(.section("Недавние", count: recent.count))
+            rows += recent.map(Row.session)
+        }
+        var shown = Set(recent.map(\.id))
+        let waiting = live.filter { $0.needsYou && !shown.contains($0.id) }
         if !waiting.isEmpty {
             rows.append(.section("Ждут тебя", count: waiting.count))
             rows += waiting.map(Row.session)
         }
+        shown.formUnion(waiting.map(\.id))
         var byGroup: [Int: [Session]] = [:]
-        for session in live where !session.needsYou {
+        for session in live {
             byGroup[group(of: session), default: []].append(session)
         }
         for group in 0...noProjectGroup {
-            let recent = byGroup[group] ?? []
-            if group == noProjectGroup && recent.isEmpty { continue }
+            let mine = byGroup[group] ?? []
+            if group == noProjectGroup && mine.isEmpty { continue }
             rows.append(.group(group))
-            rows += recent.prefix(Self.sessionsPerGroup).map(Row.session)
+            rows += mine.filter { !shown.contains($0.id) }.prefix(Self.sessionsPerGroup).map(Row.session)
         }
         return rows
     }
