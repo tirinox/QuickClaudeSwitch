@@ -65,6 +65,8 @@ final class LauncherModel {
     private(set) var projects: [Project] = []
     private var environments: [ClaudeEnvironment] = []
     private var matcher = ProjectMatcher(projects: [], environments: [])
+    /// Where a new session can start, gathered on show; search offers the ones whose name matches.
+    private var knownFolders: [NewSessionTarget] = []
 
     /// Bumped on every show, so the view can put the cursor back into the search field.
     private(set) var showCount = 0
@@ -72,6 +74,7 @@ final class LauncherModel {
     @ObservationIgnored var onOpen: (Session) -> Void = { _ in }
     @ObservationIgnored var onOpenSettings: () -> Void = {}
     @ObservationIgnored var onNewSession: (URL) -> Void = { _ in }
+    @ObservationIgnored var folderExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
 
     /// Read on every show, so edits to projects.json apply without a restart.
     @ObservationIgnored var loadProjects: () -> ([Project], [ClaudeEnvironment]) = {
@@ -144,7 +147,12 @@ final class LauncherModel {
         if !q.isEmpty {
             let scope = currentGroup.map { group in live.filter { self.group(of: $0) == group } } ?? live
             let hits = scope.filter { $0.searchText.localizedCaseInsensitiveContains(q) }
-            return [.section("Найдено", count: hits.count)] + hits.map(Row.session)
+            let starts = knownFolders.filter { target in
+                (currentGroup.map { (matcher.project(forFolder: target.folder) ?? noProjectGroup) == $0 } ?? true)
+                    && (target.label.localizedCaseInsensitiveContains(q)
+                        || (target.folder as NSString).lastPathComponent.localizedCaseInsensitiveContains(q))
+            }
+            return starts.prefix(3).map(Row.newSession) + [.section("Найдено", count: hits.count)] + hits.map(Row.session)
         }
 
         if let currentGroup {
@@ -200,6 +208,7 @@ final class LauncherModel {
         self.projects = projects
         self.environments = environments
         matcher = ProjectMatcher(projects: projects, environments: environments)
+        knownFolders = gatherFolders()
         currentGroup = nil
         query = ""
         let firstWaiting = live.first(where: \.needsYou).map { Row.session($0).id }
@@ -279,6 +288,18 @@ final class LauncherModel {
             if projects.indices.contains(n - 1) { enter(n - 1) }
         }
         return true
+    }
+
+    /// Projects' folders, every environment's, then wherever sessions ran (a worktree's repo, not the worktree);
+    /// only folders that still exist.
+    private func gatherFolders() -> [NewSessionTarget] {
+        var targets = projects.indices.flatMap(newSessionTargets)
+        targets += environments.map { NewSessionTarget(label: $0.name, folder: $0.cwd) }
+        targets += live.map { $0.originCwd ?? $0.cwd }
+            .filter { !$0.contains("/.claude/worktrees/") }
+            .map { NewSessionTarget(label: ($0 as NSString).lastPathComponent, folder: $0) }
+        var seen = Set<String>()
+        return targets.filter { !$0.folder.isEmpty && seen.insert($0.folder).inserted && folderExists($0.folder) }
     }
 
     private func selectFirst() {

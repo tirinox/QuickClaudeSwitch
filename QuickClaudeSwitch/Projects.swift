@@ -125,12 +125,13 @@ struct ProjectMatcher: Sendable {
 
     func project(for session: Session) -> Int? {
         if let env = session.environmentId, let index = projectByEnvironmentID[env] { return index }
-        for path in [session.cwd, session.originCwd].compactMap({ $0 }).filter({ !$0.isEmpty }).map(Self.normalize) {
-            if let match = folders.first(where: { path == $0.path || path.hasPrefix($0.path + "/") }) {
-                return match.project
-            }
-        }
-        return nil
+        return [session.cwd, session.originCwd].compactMap { $0 }.lazy.compactMap(project(forFolder:)).first
+    }
+
+    func project(forFolder folder: String) -> Int? {
+        guard !folder.isEmpty else { return nil }
+        let path = Self.normalize(folder)
+        return folders.first { path == $0.path || path.hasPrefix($0.path + "/") }?.project
     }
 
     private static func normalize(_ path: String) -> String {

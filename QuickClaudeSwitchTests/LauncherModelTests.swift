@@ -156,6 +156,25 @@ struct LauncherModelTests {
         #expect(rowIDs == ["section:Найдено", "session:a1"])
     }
 
+    @Test func searchOffersNewSessionInMatchingFolderFirst() throws {
+        let model = LauncherModel(store: SessionStore(sessions: [
+            try make("w", "Old work", in: "web-site", minutesAgo: 1),
+            try make("g", "Gone", in: "deleted-site", minutesAgo: 2),
+        ]))
+        model.loadProjects = {
+            ([Project(name: "Alpha", folders: ["/P/alpha"])], [ClaudeEnvironment(id: "1", name: "site-api", cwd: "/P/api")])
+        }
+        model.folderExists = { $0 != "/P/deleted-site" }
+        model.prepareForShow()
+        model.query = "SITE"
+        #expect(model.rows.map(\.id) == ["new:/P/api", "new:/P/web-site", "section:Найдено", "session:w", "session:g"]) // deleted folder: no new session
+        #expect(model.selectedID == "new:/P/api")
+        model.query = ""
+        model.enter(0)
+        model.query = "site"
+        #expect(model.rows.map(\.id) == ["section:Найдено"]) // inside Alpha: only Alpha's folders
+    }
+
     @Test func escapeClearsSearchFirst() {
         model.enter(0)
         model.query = "two"
