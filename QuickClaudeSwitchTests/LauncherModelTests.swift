@@ -175,6 +175,18 @@ struct LauncherModelTests {
         #expect(model.rows.map(\.id) == ["section:Найдено"]) // inside Alpha: only Alpha's folders
     }
 
+    @Test func searchTypedOnRussianLayoutFindsEnglish() throws {
+        #expect(LauncherModel.qwerty("Ыгзук ыуыышщт") == "super session")
+        let model = LauncherModel(store: SessionStore(sessions: [
+            try make("e", "Super session", in: "web", minutesAgo: 1),
+            try make("r", "Привет мир", in: "web", minutesAgo: 2),
+        ]))
+        model.query = "ыгзук" // "super" on the Russian layout
+        #expect(model.rows.map(\.id).contains("session:e"))
+        model.query = "привет" // real Russian still matches as typed
+        #expect(model.rows.map(\.id).contains("session:r"))
+    }
+
     @Test func escapeClearsSearchFirst() {
         model.enter(0)
         model.query = "two"

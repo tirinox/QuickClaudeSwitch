@@ -140,17 +140,27 @@ final class LauncherModel {
         return components.url!
     }
 
+    private static let ruToEn: [Character: Character] = Dictionary(uniqueKeysWithValues:
+        zip("ёйцукенгшщзхъфывапролджэячсмитьбю", "`qwertyuiop[]asdfghjkl;'zxcvbnm,."))
+
+    /// The same keys pressed on the English layout: "сдфгву" → "claude".
+    static func qwerty(_ s: String) -> String {
+        String(s.lowercased().map { ruToEn[$0] ?? $0 })
+    }
+
     var rows: [Row] {
         let live = self.live
         let q = query.trimmingCharacters(in: .whitespaces)
 
         if !q.isEmpty {
             let scope = currentGroup.map { group in live.filter { self.group(of: $0) == group } } ?? live
-            let hits = scope.filter { $0.searchText.localizedCaseInsensitiveContains(q) }
+            // Typed on the Russian layout by mistake? Also look for what the same keys spell in English.
+            let qs = Set([q, Self.qwerty(q)])
+            func hit(_ text: String) -> Bool { qs.contains { text.localizedCaseInsensitiveContains($0) } }
+            let hits = scope.filter { hit($0.searchText) }
             let starts = knownFolders.filter { target in
                 (currentGroup.map { (matcher.project(forFolder: target.folder) ?? noProjectGroup) == $0 } ?? true)
-                    && (target.label.localizedCaseInsensitiveContains(q)
-                        || (target.folder as NSString).lastPathComponent.localizedCaseInsensitiveContains(q))
+                    && (hit(target.label) || hit((target.folder as NSString).lastPathComponent))
             }
             return starts.prefix(3).map(Row.newSession) + [.section("Найдено", count: hits.count)] + hits.map(Row.session)
         }
