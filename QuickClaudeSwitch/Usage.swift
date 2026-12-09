@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import Security
 
 /// One plan limit: "5ч", "Неделя", or a per-model weekly window such as "Fable".
 struct UsageLimit: Equatable {
@@ -47,17 +46,21 @@ final class UsageMeter {
         return parse(data)
     }
 
-    /// Claude Code's login. macOS asks once whether this app may read it.
+    /// Claude Code's login, read through `/usr/bin/security`: Claude Code writes the item with that
+    /// tool, so it is on the item's access list and macOS never asks. Reading it ourselves made macOS
+    /// ask again whenever Claude Code rewrote the item on token refresh or the app was rebuilt.
     /// ponytail: no token refresh; an expired token means the fallback until Claude Code refreshes it.
     nonisolated static func oauthToken() -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "Claude Code-credentials",
-            kSecReturnData as String: true,
-        ]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data,
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        process.arguments = ["find-generic-password", "-s", "Claude Code-credentials", "-w"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let oauth = json["claudeAiOauth"] as? [String: Any]
         else { return nil }
